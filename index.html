@@ -361,11 +361,36 @@ async function verConsolidado(){
  ]);
 
  if(error||ep){
-  contenedor.textContent="Error al cargar consolidado: "+((error||ep).message||"Error desconocido");
+  contenedor.textContent="Error al cargar: "+((error||ep).message||"Error desconocido");
   return;
  }
 
  contenedor.innerHTML="";
+
+ const totalUnidades=(data||[]).reduce((s,p)=>s+Number(p.cantidad||0),0);
+ const importeTotal=(data||[]).reduce((s,p)=>s+Number(p.precio||0)*Number(p.cantidad||0),0);
+
+ const resumen=document.createElement("div");
+ resumen.style.cssText="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 18px";
+
+ function tarjeta(titulo,valor){
+  const caja=document.createElement("div");
+  caja.style.cssText="flex:1;min-width:145px;padding:14px;border:1px solid #8885;border-radius:12px";
+  const nombre=document.createElement("strong");
+  nombre.textContent=titulo;
+  const dato=document.createElement("div");
+  dato.style.cssText="font-size:1.35rem;font-weight:bold;margin-top:6px";
+  dato.textContent=valor;
+  caja.append(nombre,dato);
+  return caja;
+ }
+
+ resumen.append(
+  tarjeta("TOTAL DE PRODUCTOS",String(totalUnidades)),
+  tarjeta("IMPORTE TOTAL","S/ "+importeTotal.toFixed(2))
+ );
+
+ contenedor.append(resumen);
 
  (data||[]).forEach(p=>{
   const punto=(puntos||[]).find(x=>String(x.id)===String(p.punto_id));
