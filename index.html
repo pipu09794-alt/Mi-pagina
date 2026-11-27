@@ -83,12 +83,15 @@ let puntoActual=null;
 let temporizador=null;
 let agregando=false;
 
-// Detectar cuando el administrador abre el enlace de recuperación.
+function mostrarFormularioRecuperacion(){
+ document.getElementById("entrada").classList.add("hidden");
+ document.getElementById("app").classList.add("hidden");
+ document.getElementById("recuperar").classList.remove("hidden");
+}
+
 db.auth.onAuthStateChange((event,session)=>{
  if(event==="PASSWORD_RECOVERY" && session){
-  document.getElementById("entrada").classList.add("hidden");
-  document.getElementById("app").classList.add("hidden");
-  document.getElementById("recuperar").classList.remove("hidden");
+  mostrarFormularioRecuperacion();
  }
 });
 
@@ -140,6 +143,25 @@ async function iniciar(){
  selector.innerHTML="";
  (data||[]).forEach(p=>selector.add(new Option(p.nombre,p.id)));
  if(!data||!data.length)selector.add(new Option("No hay puntos registrados",""));
+}
+
+async function iniciarPagina(){
+ await db.auth.getSession();
+
+ const parametros=new URLSearchParams(window.location.search);
+ const fragmento=window.location.hash||"";
+
+ const esRecuperacion=
+  parametros.has("code") ||
+  fragmento.includes("type=recovery") ||
+  fragmento.includes("token_type=recovery");
+
+ if(esRecuperacion){
+  mostrarFormularioRecuperacion();
+  return;
+ }
+
+ iniciar();
 }
 
 async function entrar(){
@@ -364,7 +386,7 @@ async function verConsolidado(){
  if(!data||!data.length)contenedor.textContent="No hay productos registrados.";
 }
 
-iniciar();
+iniciarPagina();
 </script>
 </body>
 </html>
