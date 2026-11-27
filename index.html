@@ -355,85 +355,158 @@ async function verConsolidado(){
  const contenedor=document.getElementById("consolidado");
  contenedor.textContent="Cargando consolidado...";
 
- const {data,error}=await db
-  .from("inventario")
-  .select("producto,precio,cantidad");
+ const [{data,error},{data:puntos,error:ep}]=await Promise.all([
+  db.from("inventario").select("id,punto_id,producto,precio,cantidad").order("producto"),
+  db.from("puntos").select("id,nombre").order("id")
+ ]);
 
- if(error){
-  contenedor.textContent="Error: "+error.message;
+ if(error||ep){
+  contenedor.textContent="Error: "+((error||ep).message||"Error desconocido");
   return;
  }
 
- const productos={};
+ const nombres={};
+ (puntos||[]).forEach(p=>nombres[String(p.id)]=p.nombre);
 
- (data||[]).forEach(p=>{
-  const nombre=String(p.producto||"").trim();
+ const grupos={};
+ (data||[]).forEach(r=>{
+  const nombre=String(r.producto||"").trim();
   if(!nombre)return;
-
   const clave=nombre.toLowerCase();
-
-  if(!productos[clave]){
-   productos[clave]={
-    nombre:nombre,
-    precio:Number(p.precio)||0,
-    cantidad:0
-   };
+  if(!grupos[clave]){
+   grupos[clave]={nombre,precio:Number(r.precio)||0,cantidad:0,registros:[]};
   }
-
-  productos[clave].cantidad+=Number(p.cantidad)||0;
+  grupos[clave].cantidad+=Number(r.cantidad)||0;
+  grupos[clave].registros.push(r);
  });
 
- const lista=Object.values(productos);
- const totalUnidades=lista.reduce((s,p)=>s+p.cantidad,0);
- const importeTotal=lista.reduce((s,p)=>s+p.cantidad*p.precio,0);
+ const productos=Object.values(grupos);
+ const total=productos.reduce((s,p)=>s+p.cantidad,0);
+ const importe=productos.reduce((s,p)=>s+p.cantidad*p.precio,0);
 
  contenedor.innerHTML="";
+ const titulo=document.createElement("h3");
+ titulo.textContent="RESUMEN GENERAL";
+ contenedor.append(titulo);
 
- const resumen=document.createElement("h3");
- resumen.textContent="TOTAL GENERAL: "+totalUnidades+
-  " unidades | S/ "+importeTotal.toFixed(2);
+ const resumen=document.createElement("div");
+ resumen.style.cssText="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:15px 0";
+
+ function tarjeta(texto,valor){
+  const div=document.createElement("div");
+  div.style.cssText="background:#ecfdf5;border:1px solid #bbf7d0;border-radius:12px;padding:15px";
+  const label=document.createElement("div");
+  label.textContent=texto;
+  label.style.cssText="font-size:12px;color:#166534;font-weight:bold";
+  const dato=document.createElement("div");
+  dato.textContent=valor;
+  dato.style.cssText="font-size:21px;font-weight:bold;color:#064e3b;margin-top:8px";
+  div.append(label,dato);
+  return div;
+ }
+
+ resumen.append(tarjeta("UNIDADES TOTALES",String(total)),tarjeta("IMPORTE TOTAL","S/ "+importe.toFixed(2)));
  contenedor.append(resumen);
 
+ const nota=document.createElement("p");
+ nota.className="small";
+ nota.textContent="Cada producto aparece una sola vez. Consulta sus puntos para corregir registros.";
+ contenedor.append(nota);
+
  const tabla=document.createElement("table");
- tabla.style.cssText="width:100%;border-collapse:collapse";
+ tabla.style.cssText="width:100%;border-collapse:collapse;font-size:13px";
 
  const encabezado=document.createElement("tr");
-
- ["PRODUCTO","CANTIDAD TOTAL","PRECIO","IMPORTE"].forEach(t=>{
+ ["PRODUCTO","CANTIDAD","PRECIO","IMPORTE","DETALLE"].forEach(t=>{
   const th=document.createElement("th");
   th.textContent=t;
-  th.style.cssText="padding:8px;border-bottom:1px solid #888;text-align:left";
+  th.style.cssText="background:#e2e8f0;padding:9px 5px;text-align:left";
   encabezado.append(th);
  });
-
  tabla.append(encabezado);
 
- lista.forEach(p=>{
-  const fila=document.createElement("tr");
-  const valores=[
-   p.nombre,
-   p.cantidad,
-   "S/ "+p.precio.toFixed(2),
-   "S/ "+(p.cantidad*p.precio).toFixed(2)
-  ];
+ productos.sort((a,b)=>a.nombre.localeCompare(b.nombre,"es"));
 
-  valores.forEach(v=>{
+ productos.forEach(p=>{
+  const fila=document.createElement("tr");
+  [p.nombre,String(p.cantidad),"S/ "+p.precio.toFixed(2),"S/ "+(p.cantidad*p.precio).toFixed(2)].forEach(v=>{
    const td=document.createElement("td");
    td.textContent=v;
-   td.style.cssText="padding:8px;border-bottom:1px solid #8885";
+   td.style.cssText="padding:9px 5px;border-bottom:1px solid #ddd";
    fila.append(td);
   });
 
+  const td=document.createElement("td");
+  const boton=document.createElement("button");
+  boton.type="button";
+  boton.textContent="Ver puntos";
+  boton.style.cssText="width:auto;padding:8px;background:#334155;font-size:12px";
+  td.append(boton);
+  fila.append(td);
   tabla.append(fila);
+
+  const detalle=document.createElement("tr");
+  detalle.className="hidden";
+  const celda=document.createElement("td");
+  celda.colSpan=5;
+  celda.style.cssText="padding:12px;background:#f1f5f9";
+  const panel=document.createElement("div");
+  panel.textContent="REGISTROS POR PUNTO";
+  panel.style.fontWeight="bold";
+  panel.style.marginBottom="10px";
+
+  p.registros.forEach(r=>{
+   const item=document.createElement("div");
+   item.style.cssText="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid #ddd";
+
+   const info=document.createElement("span");
+   info.textContent=(nombres[String(r.punto_id)]||"Punto")+" | Cantidad: "+r.cantidad+" | Importe: S/ "+(Number(r.precio)*Number(r.cantidad)).toFixed(2);
+
+   const eliminar=document.createElement("button");
+   eliminar.type="button";
+   eliminar.textContent="Eliminar";
+   eliminar.style.cssText="width:auto;background:#b91c1c;padding:8px;font-size:12px";
+   eliminar.onclick=()=>eliminarRegistro(r.id,r.punto_id,p.nombre,nombres[String(r.punto_id)]||"este punto");
+
+   item.append(info,eliminar);
+   panel.append(item);
+  });
+
+  celda.append(panel);
+  detalle.append(celda);
+  tabla.append(detalle);
+
+  boton.onclick=()=>{
+   detalle.classList.toggle("hidden");
+   boton.textContent=detalle.classList.contains("hidden")?"Ver puntos":"Ocultar";
+  };
  });
 
  contenedor.append(tabla);
-
- if(!lista.length){
-  contenedor.textContent="No hay productos registrados.";
- }
+ if(!productos.length)contenedor.textContent="No hay productos registrados.";
 }
 
+async function eliminarRegistro(id,puntoId,producto,puntoNombre){
+ if(!confirm("¿Eliminar "+producto+" solamente del "+puntoNombre+"? Los demás puntos conservarán sus registros."))return;
+
+ const {data,error}=await db.from("inventario")
+  .delete()
+  .eq("id",id)
+  .eq("punto_id",puntoId)
+  .select("id")
+  .single();
+
+ if(error){
+  alert("Error al eliminar: "+error.message);
+  return;
+ }
+ if(!data){
+  alert("No se confirmó la eliminación.");
+  return;
+ }
+ alert("Registro eliminado solamente de "+puntoNombre+".");
+ await verConsolidado();
+}
 iniciarPagina();
 </script>
 </body>
