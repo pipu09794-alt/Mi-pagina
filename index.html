@@ -351,6 +351,7 @@ async function adminLogin(){
  await verConsolidado();
 }
 
+
 async function verConsolidado(){
  const contenedor=document.getElementById("consolidado");
  contenedor.textContent="Cargando consolidado...";
@@ -383,8 +384,10 @@ async function verConsolidado(){
  const productos=Object.values(grupos);
  const total=productos.reduce((s,p)=>s+p.cantidad,0);
  const importe=productos.reduce((s,p)=>s+p.cantidad*p.precio,0);
+ const seleccionados=new Map();
 
  contenedor.innerHTML="";
+
  const titulo=document.createElement("h3");
  titulo.textContent="RESUMEN GENERAL";
  contenedor.append(titulo);
@@ -405,12 +408,64 @@ async function verConsolidado(){
   return div;
  }
 
- resumen.append(tarjeta("UNIDADES TOTALES",String(total)),tarjeta("IMPORTE TOTAL","S/ "+importe.toFixed(2)));
+ resumen.append(
+  tarjeta("UNIDADES TOTALES",String(total)),
+  tarjeta("IMPORTE TOTAL","S/ "+importe.toFixed(2))
+ );
  contenedor.append(resumen);
+
+ const acciones=document.createElement("div");
+ acciones.style.cssText="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:15px 0";
+
+ const contador=document.createElement("span");
+ contador.textContent="0 seleccionados";
+ contador.style.fontWeight="bold";
+
+ const botonEliminar=document.createElement("button");
+ botonEliminar.type="button";
+ botonEliminar.textContent="Eliminar seleccionados";
+ botonEliminar.style.cssText="width:auto;background:#b91c1c;padding:10px 14px";
+ botonEliminar.onclick=async()=>{
+  const ids=Array.from(seleccionados.keys());
+  if(!ids.length){
+   alert("Primero marca los registros que deseas eliminar.");
+   return;
+  }
+  if(!confirm("¿Eliminar los "+ids.length+" registros seleccionados? Solo se borrarán los que marcaste."))return;
+
+  botonEliminar.disabled=true;
+  botonEliminar.textContent="Eliminando...";
+
+  const {data:eliminados,error:err}=await db
+   .from("inventario")
+   .delete()
+   .in("id",ids)
+   .select("id");
+
+  if(err){
+   alert("Error al eliminar: "+err.message);
+   botonEliminar.disabled=false;
+   botonEliminar.textContent="Eliminar seleccionados";
+   return;
+  }
+
+  if(!eliminados||eliminados.length===0){
+   alert("No se eliminó ningún registro. Verifica los permisos de administrador.");
+   botonEliminar.disabled=false;
+   botonEliminar.textContent="Eliminar seleccionados";
+   return;
+  }
+
+  alert("Se eliminaron "+eliminados.length+" registros seleccionados.");
+  await verConsolidado();
+ };
+
+ acciones.append(contador,botonEliminar);
+ contenedor.append(acciones);
 
  const nota=document.createElement("p");
  nota.className="small";
- nota.textContent="Cada producto aparece una sola vez. Consulta sus puntos para corregir registros.";
+ nota.textContent="Cada producto aparece una sola vez. Toca «Ver puntos» para seleccionar los registros que deseas eliminar.";
  contenedor.append(nota);
 
  const tabla=document.createElement("table");
@@ -429,6 +484,7 @@ async function verConsolidado(){
 
  productos.forEach(p=>{
   const fila=document.createElement("tr");
+
   [p.nombre,String(p.cantidad),"S/ "+p.precio.toFixed(2),"S/ "+(p.cantidad*p.precio).toFixed(2)].forEach(v=>{
    const td=document.createElement("td");
    td.textContent=v;
@@ -447,28 +503,39 @@ async function verConsolidado(){
 
   const detalle=document.createElement("tr");
   detalle.className="hidden";
+
   const celda=document.createElement("td");
   celda.colSpan=5;
   celda.style.cssText="padding:12px;background:#f1f5f9";
+
   const panel=document.createElement("div");
-  panel.textContent="REGISTROS POR PUNTO";
+  panel.textContent="SELECCIONA LOS REGISTROS QUE DESEAS ELIMINAR:";
   panel.style.fontWeight="bold";
   panel.style.marginBottom="10px";
 
   p.registros.forEach(r=>{
-   const item=document.createElement("div");
-   item.style.cssText="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid #ddd";
+   const item=document.createElement("label");
+   item.style.cssText="display:flex;align-items:center;gap:10px;padding:12px 4px;border-bottom:1px solid #ddd;cursor:pointer";
+
+   const casilla=document.createElement("input");
+   casilla.type="checkbox";
+   casilla.style.cssText="width:20px;height:20px;flex-shrink:0";
 
    const info=document.createElement("span");
-   info.textContent=(nombres[String(r.punto_id)]||"Punto")+" | Cantidad: "+r.cantidad+" | Importe: S/ "+(Number(r.precio)*Number(r.cantidad)).toFixed(2);
+   info.textContent=(nombres[String(r.punto_id)]||"Punto")+
+    " | Cantidad: "+r.cantidad+
+    " | Importe: S/ "+(Number(r.precio)*Number(r.cantidad)).toFixed(2);
 
-   const eliminar=document.createElement("button");
-   eliminar.type="button";
-   eliminar.textContent="Eliminar";
-   eliminar.style.cssText="width:auto;background:#b91c1c;padding:8px;font-size:12px";
-   eliminar.onclick=()=>eliminarRegistro(r.id,r.punto_id,p.nombre,nombres[String(r.punto_id)]||"este punto");
+   casilla.onchange=()=>{
+    if(casilla.checked){
+     seleccionados.set(String(r.id),r);
+    }else{
+     seleccionados.delete(String(r.id));
+    }
+    contador.textContent=seleccionados.size+" seleccionados";
+   };
 
-   item.append(info,eliminar);
+   item.append(casilla,info);
    panel.append(item);
   });
 
@@ -483,30 +550,12 @@ async function verConsolidado(){
  });
 
  contenedor.append(tabla);
- if(!productos.length)contenedor.textContent="No hay productos registrados.";
-}
 
-async function eliminarRegistro(id,puntoId,producto,puntoNombre){
- if(!confirm("¿Eliminar "+producto+" solamente del "+puntoNombre+"? Los demás puntos conservarán sus registros."))return;
-
- const {data,error}=await db.from("inventario")
-  .delete()
-  .eq("id",id)
-  .eq("punto_id",puntoId)
-  .select("id")
-  .single();
-
- if(error){
-  alert("Error al eliminar: "+error.message);
-  return;
+ if(!productos.length){
+  contenedor.textContent="No hay productos registrados.";
  }
- if(!data){
-  alert("No se confirmó la eliminación.");
-  return;
- }
- alert("Registro eliminado solamente de "+puntoNombre+".");
- await verConsolidado();
 }
+ 
 iniciarPagina();
 </script>
 </body>
