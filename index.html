@@ -147,23 +147,12 @@ async function iniciar(){
  (data||[]).forEach(p=>selector.add(new Option(p.nombre,p.id)));
  if(!data||!data.length)selector.add(new Option("No hay puntos registrados",""));
 }
-
 async function iniciarPagina(){
- await db.auth.getSession();
-
- const parametros=new URLSearchParams(window.location.search);
- const fragmento=window.location.hash||"";
-
- const esRecuperacion=
-  parametros.has("code") ||
-  fragmento.includes("type=recovery") ||
-  fragmento.includes("token_type=recovery");
-
- if(esRecuperacion){
+ if(enlaceRecuperacionAlAbrir){
+  await db.auth.getSession();
   mostrarFormularioRecuperacion();
   return;
  }
-
  iniciar();
 }
 
