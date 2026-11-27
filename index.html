@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -25,29 +24,42 @@ button.secondary{background:#475569}
 <body>
 <main>
 <h1>Control de Inventario</h1>
+
+<section id="recuperar" class="card hidden">
+<h3>Crear nueva contraseña</h3>
+<p>Escribe tu nueva contraseña de administrador.</p>
+<input id="nuevaClave" type="password" placeholder="Nueva contraseña" autocomplete="new-password">
+<input id="confirmarClave" type="password" placeholder="Repetir nueva contraseña" autocomplete="new-password">
+<button type="button" id="btnGuardarClave" onclick="guardarNuevaClave()">Guardar nueva contraseña</button>
+</section>
+
 <section id="entrada" class="card">
 <h3>Selecciona tu punto de venta</h3>
 <select id="punto"></select>
 <p class="small">Los cambios serán visibles para los demás puntos.</p>
 <button type="button" onclick="entrar()">Ingresar</button>
 </section>
+
 <section id="app" class="hidden">
 <div class="card">
 <h3 id="titulo"></h3>
 <button type="button" class="secondary" onclick="salir()">Cambiar de punto</button>
 </div>
+
 <div class="card">
 <h3>Agregar producto</h3>
 <input id="producto" placeholder="Nombre del producto" maxlength="120">
 <input id="precio" type="number" min="0" step="0.01" placeholder="Precio">
 <button type="button" id="btnAgregar" onclick="agregar()">Agregar producto</button>
 </div>
+
 <div class="card">
 <h3>Inventario</h3>
 <div id="lista">Cargando...</div>
 <button type="button" class="secondary" onclick="cargar()">Actualizar</button>
 <p class="small">Actualización automática cada 5 segundos.</p>
 </div>
+
 <div class="card">
 <h3>Administración</h3>
 <input id="correo" type="email" placeholder="Correo del administrador" autocomplete="username">
@@ -61,23 +73,70 @@ button.secondary{background:#475569}
 </div>
 </section>
 </main>
+
 <script>
 const URL_SUPABASE="https://eagudtuqqwtndtwcskwk.supabase.co";
 const CLAVE_PUBLICA="sb_publishable_ka2UDKHq6R0s8QIPhFonjg_T5eaPS6K";
 const db=supabase.createClient(URL_SUPABASE,CLAVE_PUBLICA);
+
 let puntoActual=null;
 let temporizador=null;
 let agregando=false;
+
+// Detectar cuando el administrador abre el enlace de recuperación.
+db.auth.onAuthStateChange((event,session)=>{
+ if(event==="PASSWORD_RECOVERY" && session){
+  document.getElementById("entrada").classList.add("hidden");
+  document.getElementById("app").classList.add("hidden");
+  document.getElementById("recuperar").classList.remove("hidden");
+ }
+});
+
+async function guardarNuevaClave(){
+ const nueva=document.getElementById("nuevaClave").value;
+ const confirmar=document.getElementById("confirmarClave").value;
+ const boton=document.getElementById("btnGuardarClave");
+
+ if(nueva.length<6){
+  alert("La contraseña debe tener al menos 6 caracteres.");
+  return;
+ }
+ if(nueva!==confirmar){
+  alert("Las contraseñas no coinciden.");
+  return;
+ }
+
+ boton.disabled=true;
+ boton.textContent="Guardando...";
+
+ const {error}=await db.auth.updateUser({password:nueva});
+
+ boton.disabled=false;
+ boton.textContent="Guardar nueva contraseña";
+
+ if(error){
+  alert("No se pudo cambiar la contraseña: "+error.message);
+  return;
+ }
+
+ document.getElementById("recuperar").classList.add("hidden");
+ document.getElementById("entrada").classList.remove("hidden");
+ document.getElementById("nuevaClave").value="";
+ document.getElementById("confirmarClave").value="";
+ alert("¡Contraseña cambiada correctamente! Ahora ingresa como administrador con tu correo y la nueva contraseña.");
+}
 
 async function iniciar(){
  const selector=document.getElementById("punto");
  selector.innerHTML="<option value=''>Cargando puntos...</option>";
  const {data,error}=await db.from("puntos").select("id,nombre").order("id");
+
  if(error){
   selector.innerHTML="<option value=''>No se pudieron cargar los puntos</option>";
   alert("Error al cargar puntos: "+error.message);
   return;
  }
+
  selector.innerHTML="";
  (data||[]).forEach(p=>selector.add(new Option(p.nombre,p.id)));
  if(!data||!data.length)selector.add(new Option("No hay puntos registrados",""));
@@ -87,9 +146,11 @@ async function entrar(){
  const selector=document.getElementById("punto");
  puntoActual=selector.value;
  if(!puntoActual){alert("Selecciona un punto de venta.");return;}
+
  document.getElementById("entrada").classList.add("hidden");
  document.getElementById("app").classList.remove("hidden");
  document.getElementById("titulo").textContent="Punto de venta: "+selector.selectedOptions[0].text;
+
  await cargar();
  clearInterval(temporizador);
  temporizador=setInterval(cargar,5000);
@@ -106,64 +167,85 @@ function salir(){
 async function cargar(){
  if(!puntoActual)return;
  if(document.querySelector('.item[data-guardando="true"]'))return;
+
  const lista=document.getElementById("lista");
  const {data,error}=await db.from("inventario")
   .select("id,producto,precio,cantidad")
   .eq("punto_id",puntoActual)
   .order("producto");
- if(error){lista.textContent="Error al cargar inventario: "+error.message;return;}
+
+ if(error){
+  lista.textContent="Error al cargar inventario: "+error.message;
+  return;
+ }
+
  lista.innerHTML="";
  (data||[]).forEach(p=>{
   const div=document.createElement("div");
   div.className="item";
   div.dataset.id=p.id;
+
   const nombre=document.createElement("span");
   nombre.append(document.createTextNode(p.producto+" — S/ "+Number(p.precio).toFixed(2)+" — Cantidad: "));
+
   const cantidad=document.createElement("b");
   cantidad.className="cantidad";
   cantidad.textContent=String(p.cantidad);
   nombre.append(cantidad);
+
   const menos=document.createElement("button");
   menos.type="button";
   menos.textContent="−";
   menos.setAttribute("aria-label","Disminuir cantidad");
   menos.onclick=()=>cambiar(p.id,-1,div);
+
   const mas=document.createElement("button");
   mas.type="button";
   mas.textContent="+";
   mas.setAttribute("aria-label","Aumentar cantidad");
   mas.onclick=()=>cambiar(p.id,1,div);
+
   div.append(menos,nombre,mas);
   lista.append(div);
  });
+
  if(!data||!data.length)lista.textContent="Todavía no hay productos.";
 }
 
 async function agregar(){
  if(agregando)return;
+
  const producto=document.getElementById("producto").value.trim();
  const precioTexto=document.getElementById("precio").value;
  const precio=Number(precioTexto);
  const boton=document.getElementById("btnAgregar");
+
  if(!producto||precioTexto===""||!Number.isFinite(precio)||precio<0){
-  alert("Escribe el producto y un precio válido.");return;
+  alert("Escribe el producto y un precio válido.");
+  return;
  }
+
  agregando=true;
  boton.disabled=true;
  boton.textContent="Registrando...";
+
  try{
   const {data:puntos,error:ep}=await db.from("puntos").select("id");
   if(ep)throw ep;
   if(!puntos||!puntos.length)throw new Error("No hay puntos de venta registrados.");
+
   const {data:existentes,error:ei}=await db.from("inventario")
    .select("punto_id,producto,precio").ilike("producto",producto);
   if(ei)throw ei;
+
   const coincidencia=(existentes||[]).find(x=>x.producto.toLowerCase()===producto.toLowerCase());
   const nombre=coincidencia?coincidencia.producto:producto;
   const precioFinal=coincidencia?Number(coincidencia.precio):precio;
+
   const faltantes=puntos.filter(pt=>!(existentes||[]).some(x=>
    String(x.punto_id)===String(pt.id)&&x.producto.toLowerCase()===nombre.toLowerCase()
   ));
+
   if(faltantes.length){
    const puntoParaInsertar=faltantes.find(pt=>String(pt.id)===String(puntoActual))||faltantes[0];
    const {error}=await db.from("inventario").insert({
@@ -174,10 +256,12 @@ async function agregar(){
    });
    if(error)throw error;
   }
+
   document.getElementById("producto").value="";
   document.getElementById("precio").value="";
   await cargar();
   alert("Producto disponible en todos los puntos.");
+
  }catch(error){
   alert("No se pudo registrar: "+(error.message||"Error desconocido"));
  }finally{
@@ -189,15 +273,19 @@ async function agregar(){
 
 async function cambiar(id,delta,fila){
  if(fila.dataset.guardando==="true")return;
+
  const etiqueta=fila.querySelector(".cantidad");
  if(!etiqueta)return;
+
  const anterior=Number(etiqueta.textContent);
  const nuevaCantidad=anterior+delta;
  if(!Number.isFinite(nuevaCantidad)||nuevaCantidad<0)return;
+
  const botones=fila.querySelectorAll("button");
  fila.dataset.guardando="true";
  botones.forEach(b=>b.disabled=true);
  etiqueta.textContent=String(nuevaCantidad);
+
  try{
   const {data,error}=await db.from("inventario")
    .update({cantidad:nuevaCantidad})
@@ -205,9 +293,12 @@ async function cambiar(id,delta,fila){
    .eq("punto_id",puntoActual)
    .select("id,cantidad")
    .single();
+
   if(error)throw error;
   if(!data)throw new Error("No se confirmó el cambio en la base de datos.");
+
   etiqueta.textContent=String(data.cantidad);
+
  }catch(error){
   etiqueta.textContent=String(anterior);
   alert("No se pudo actualizar la cantidad: "+(error.message||"Error desconocido"));
@@ -220,16 +311,28 @@ async function cambiar(id,delta,fila){
 async function adminLogin(){
  const email=document.getElementById("correo").value.trim();
  const password=document.getElementById("clave").value;
- if(!email||!password){alert("Escribe el correo y la contraseña del administrador.");return;}
+
+ if(!email||!password){
+  alert("Escribe el correo y la contraseña del administrador.");
+  return;
+ }
+
  const {data,error}=await db.auth.signInWithPassword({email,password});
- if(error){alert("No se pudo iniciar sesión: "+error.message);return;}
+
+ if(error){
+  alert("No se pudo iniciar sesión: "+error.message);
+  return;
+ }
+
  const {data:perfil,error:e}=await db.from("perfiles")
   .select("rol").eq("id",data.user.id).single();
- if(e||!perfil||perfil.rol!=="admin"){
+
+ if(e||!perfil||!["admin","administracion"].includes(perfil.rol)){
   alert("Esta cuenta no tiene permisos de administrador.");
   await db.auth.signOut();
   return;
  }
+
  document.getElementById("panelAdmin").classList.remove("hidden");
  await verConsolidado();
 }
@@ -237,15 +340,19 @@ async function adminLogin(){
 async function verConsolidado(){
  const contenedor=document.getElementById("consolidado");
  contenedor.textContent="Cargando...";
+
  const [{data,error},{data:puntos,error:ep}]=await Promise.all([
   db.from("inventario").select("punto_id,producto,precio,cantidad").order("producto"),
   db.from("puntos").select("id,nombre").order("id")
  ]);
+
  if(error||ep){
   contenedor.textContent="Error al cargar consolidado: "+((error||ep).message||"Error desconocido");
   return;
  }
+
  contenedor.innerHTML="";
+
  (data||[]).forEach(p=>{
   const punto=(puntos||[]).find(x=>String(x.id)===String(p.punto_id));
   const linea=document.createElement("p");
@@ -253,6 +360,7 @@ async function verConsolidado(){
    " | "+p.producto+" | S/ "+Number(p.precio).toFixed(2)+" | Cantidad: "+p.cantidad;
   contenedor.append(linea);
  });
+
  if(!data||!data.length)contenedor.textContent="No hay productos registrados.";
 }
 
@@ -260,5 +368,3 @@ iniciar();
 </script>
 </body>
 </html>
-
-
