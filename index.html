@@ -353,54 +353,85 @@ async function adminLogin(){
 
 async function verConsolidado(){
  const contenedor=document.getElementById("consolidado");
- contenedor.textContent="Cargando...";
+ contenedor.textContent="Cargando consolidado...";
 
- const [{data,error},{data:puntos,error:ep}]=await Promise.all([
-  db.from("inventario").select("punto_id,producto,precio,cantidad").order("producto"),
-  db.from("puntos").select("id,nombre").order("id")
- ]);
+ const {data,error}=await db
+  .from("inventario")
+  .select("producto,precio,cantidad");
 
- if(error||ep){
-  contenedor.textContent="Error al cargar: "+((error||ep).message||"Error desconocido");
+ if(error){
+  contenedor.textContent="Error: "+error.message;
   return;
  }
 
- contenedor.innerHTML="";
-
- const totalUnidades=(data||[]).reduce((s,p)=>s+Number(p.cantidad||0),0);
- const importeTotal=(data||[]).reduce((s,p)=>s+Number(p.precio||0)*Number(p.cantidad||0),0);
-
- const resumen=document.createElement("div");
- resumen.style.cssText="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 18px";
-
- function tarjeta(titulo,valor){
-  const caja=document.createElement("div");
-  caja.style.cssText="flex:1;min-width:145px;padding:14px;border:1px solid #8885;border-radius:12px";
-  const nombre=document.createElement("strong");
-  nombre.textContent=titulo;
-  const dato=document.createElement("div");
-  dato.style.cssText="font-size:1.35rem;font-weight:bold;margin-top:6px";
-  dato.textContent=valor;
-  caja.append(nombre,dato);
-  return caja;
- }
-
- resumen.append(
-  tarjeta("TOTAL DE PRODUCTOS",String(totalUnidades)),
-  tarjeta("IMPORTE TOTAL","S/ "+importeTotal.toFixed(2))
- );
-
- contenedor.append(resumen);
+ const productos={};
 
  (data||[]).forEach(p=>{
-  const punto=(puntos||[]).find(x=>String(x.id)===String(p.punto_id));
-  const linea=document.createElement("p");
-  linea.textContent=(punto?punto.nombre:"Punto "+p.punto_id)+
-   " | "+p.producto+" | S/ "+Number(p.precio).toFixed(2)+" | Cantidad: "+p.cantidad;
-  contenedor.append(linea);
+  const nombre=String(p.producto||"").trim();
+  if(!nombre)return;
+
+  const clave=nombre.toLowerCase();
+
+  if(!productos[clave]){
+   productos[clave]={
+    nombre:nombre,
+    precio:Number(p.precio)||0,
+    cantidad:0
+   };
+  }
+
+  productos[clave].cantidad+=Number(p.cantidad)||0;
  });
 
- if(!data||!data.length)contenedor.textContent="No hay productos registrados.";
+ const lista=Object.values(productos);
+ const totalUnidades=lista.reduce((s,p)=>s+p.cantidad,0);
+ const importeTotal=lista.reduce((s,p)=>s+p.cantidad*p.precio,0);
+
+ contenedor.innerHTML="";
+
+ const resumen=document.createElement("h3");
+ resumen.textContent="TOTAL GENERAL: "+totalUnidades+
+  " unidades | S/ "+importeTotal.toFixed(2);
+ contenedor.append(resumen);
+
+ const tabla=document.createElement("table");
+ tabla.style.cssText="width:100%;border-collapse:collapse";
+
+ const encabezado=document.createElement("tr");
+
+ ["PRODUCTO","CANTIDAD TOTAL","PRECIO","IMPORTE"].forEach(t=>{
+  const th=document.createElement("th");
+  th.textContent=t;
+  th.style.cssText="padding:8px;border-bottom:1px solid #888;text-align:left";
+  encabezado.append(th);
+ });
+
+ tabla.append(encabezado);
+
+ lista.forEach(p=>{
+  const fila=document.createElement("tr");
+  const valores=[
+   p.nombre,
+   p.cantidad,
+   "S/ "+p.precio.toFixed(2),
+   "S/ "+(p.cantidad*p.precio).toFixed(2)
+  ];
+
+  valores.forEach(v=>{
+   const td=document.createElement("td");
+   td.textContent=v;
+   td.style.cssText="padding:8px;border-bottom:1px solid #8885";
+   fila.append(td);
+  });
+
+  tabla.append(fila);
+ });
+
+ contenedor.append(tabla);
+
+ if(!lista.length){
+  contenedor.textContent="No hay productos registrados.";
+ }
 }
 
 iniciarPagina();
