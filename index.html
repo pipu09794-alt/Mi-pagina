@@ -77,6 +77,9 @@ button.secondary{background:#475569}
 <script>
 const URL_SUPABASE="https://eagudtuqqwtndtwcskwk.supabase.co";
 const CLAVE_PUBLICA="sb_publishable_ka2UDKHq6R0s8QIPhFonjg_T5eaPS6K";
+ const parametrosIniciales=new URLSearchParams(window.location.search);
+const fragmentoInicial=window.location.hash||"";
+const enlaceRecuperacionAlAbrir=parametrosIniciales.has("code") || fragmentoInicial.includes("type=recovery") || fragmentoInicial.includes("token_type=recovery");
 const db=supabase.createClient(URL_SUPABASE,CLAVE_PUBLICA);
 
 let puntoActual=null;
@@ -90,7 +93,7 @@ function mostrarFormularioRecuperacion(){
 }
 
 db.auth.onAuthStateChange((event,session)=>{
- if(event==="PASSWORD_RECOVERY" && session){
+ if(event==="PASSWORD_RECOVERY"){
   mostrarFormularioRecuperacion();
  }
 });
