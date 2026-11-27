@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control de Inventario</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+body{font-family:Arial;background:#f1f5f9;margin:0;padding:15px;color:#172033}
+main{max-width:650px;margin:auto}
+.card{background:white;padding:18px;border-radius:14px;margin:12px 0;box-shadow:0 2px 8px #0001}
+h1{color:#087f5b;text-align:center}
+input,select,button{width:100%;padding:13px;margin:7px 0;border-radius:8px;border:1px solid #ccc;font-size:16px;box-sizing:border-box}
+button{background:#087f5b;color:white;border:0;font-weight:bold}
+button.secondary{background:#475569}
+button.danger{background:#b42318}
+.item{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid #ddd;padding:12px 0}
+.item button{width:48px;margin:0;font-size:20px}
+.item span{flex:1}
+.hidden{display:none}
+.small{font-size:13px;color:#64748b}
+</style>
+</head>
+<body>
+<main>
+<h1>Control de Inventario</h1>
+
+<section id="entrada" class="card">
+<h3>Selecciona tu punto de venta</h3>
+<select id="punto"></select>
+<p class="small">Advertencia: los cambios realizados serán visibles para los demás puntos.</p>
+<button onclick="entrar()">Ingresar</button>
+</section>
+
+<section id="app" class="hidden">
+<div class="card">
+<h3 id="titulo"></h3>
+<button class="secondary" onclick="salir()">Cambiar de punto</button>
+</div>
+
+<div class="card">
+<h3>Agregar producto</h3>
+<input id="producto" placeholder="Nombre del producto">
+<input id="precio" type="number" min="0" step="0.01" placeholder="Precio">
+<button onclick="agregar()">Agregar producto</button>
+</div>
+
+<div class="card">
+<h3>Inventario</h3>
+<div id="lista">Cargando...</div>
+<button class="secondary" onclick="cargar()">Actualizar</button>
+</div>
+
+<div class="card">
+<h3>Administración</h3>
+<input id="correo" type="email" placeholder="Correo del administrador">
+<input id="clave" type="password" placeholder="Contraseña">
+<button onclick="adminLogin()">Entrar como administrador</button>
+<div id="panelAdmin" class="hidden">
+<h3>Inventario consolidado</h3>
+<div id="consolidado"></div>
+</div>
+</div>
+</section>
+</main>
+
+<script>
+const URL_SUPABASE="https://eagudtuqqwtndtwcskwk.supabase.co";
+const CLAVE_PUBLICA="PEGA_AQUI_TU_CLAVE_sb_publishable";
+const db=supabase.createClient(URL_SUPABASE,CLAVE_PUBLICA);
+let puntoActual=null;
+
+async function iniciar(){
+ const {data,error}=await db.from("puntos").select("id,nombre").order("id");
+ if(error){alert("Error al cargar puntos: "+error.message);return;}
+ const s=document.getElementById("punto");
+ s.innerHTML="";
+ data.forEach(p=>s.add(new Option(p.nombre,p.id)));
+}
+async function entrar(){
+ puntoActual=document.getElementById("punto").value;
+ if(!puntoActual)return;
+ document.getElementById("entrada").classList.add("hidden");
+ document.getElementById("app").classList.remove("hidden");
+ document.getElementById("titulo").textContent="Punto de venta: "+document.getElementById("punto").selectedOptions[0].text;
+ await cargar();
+}
+function salir(){
+ puntoActual=null;
+ document.getElementById("app").classList.add("hidden");
+ document.getElementById("entrada").classList.remove("hidden");
+}
+async function cargar(){
+ if(!puntoActual)return;
+ const {data,error}=await db.from("inventario").select("id,producto,precio,cantidad").eq("punto_id",puntoActual).order("producto");
+ if(error){document.getElementById("lista").textContent=error.message;return;}
+ const lista=document.getElementById("lista");
+ lista.innerHTML="";
+ data.forEach(p=>{
+  const div=document.createElement("div");div.className="item";
+  const nombre=document.createElement("span");
+  nombre.textContent=p.producto+" — S/ "+Number(p.precio).toFixed(2)+" — Cantidad: "+p.cantidad;
+  const menos=document.createElement("button");menos.textContent="−";menos.onclick=()=>cambiar(p.id,p.cantidad-1);
+  const mas=document.createElement("button");mas.textContent="+";mas.onclick=()=>cambiar(p.id,p.cantidad+1);
+  div.append(menos,nombre,mas);lista.append(div);
+ });
+ if(!data.length)lista.textContent="Todavía no hay productos.";
+}
+async function agregar(){
+ const producto=document.getElementById("producto").value.trim();
+ const precio=Number(document.getElementById("precio").value);
+ if(!producto||!Number.isFinite(precio)||precio<0){alert("Escribe el producto y un precio válido.");return;}
+ const {error}=await db.from("inventario").insert({punto_id:puntoActual,producto,precio,cantidad:0});
+ if(error){alert("No se pudo agregar: "+error.message);return;}
+ document.getElementById("producto").value="";
+ document.getElementById("precio").value="";
+ await cargar();
+}
+async function cambiar(id,cantidad){
+ if(cantidad<0){alert("El inventario no puede ser negativo.");return;}
+ const {error}=await db.from("inventario").update({cantidad}).eq("id",id).eq("punto_id",puntoActual);
+ if(error){alert(error.message);return;}
+ await cargar();
+}
+async function adminLogin(){
+ const email=document.getElementById("correo").value;
+ const password=document.getElementById("clave").value;
+ const {data,error}=await db.auth.signInWithPassword({email,password});
+ if(error){alert("No se pudo iniciar sesión: "+error.message);return;}
+ const {data:perfil,error:e}=await db.from("perfiles").select("rol").eq("id",data.user.id).single();
+ if(e||perfil.rol!=="admin"){alert("Esta cuenta no tiene permisos de administrador.");await db.auth.signOut();return;}
+ document.getElementById("panelAdmin").classList.remove("hidden");
+ await verConsolidado();
+}
+async function verConsolidado(){
+ const {data,error}=await db.from("inventario").select("punto_id,producto,precio,cantidad");
+ if(error){document.getElementById("consolidado").textContent=error.message;return;}
+ document.getElementById("consolidado").innerHTML="";
+ data.forEach(p=>{
+  const div=document.createElement("p");
+  div.textContent="Punto "+p.punto_id+" | "+p.producto+" | S/ "+p.precio+" | Cantidad: "+p.cantidad;
+  document.getElementById("consolidado").append(div);
+ });
+}
+iniciar();
+</script>
+</body>
+</html>
