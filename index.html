@@ -68,6 +68,18 @@ button.secondary{background:#475569}
 <div id="panelAdmin" class="hidden">
 <h3>Inventario consolidado</h3>
 <div id="consolidado"></div>
+ 
+<div style="border-top:1px solid #ddd;margin-top:18px;padding-top:15px">
+<h3>Leer catálogo con una foto</h3>
+<p class="small">Toma una foto clara del catálogo y revisa los productos y precios antes de guardarlos.</p>
+<input id="fotoCatalogo" type="file" accept="image/*" capture="environment">
+<button type="button" id="btnLeerFoto" onclick="leerCatalogoFoto()">Leer foto del catálogo</button>
+<p id="estadoOCR" class="small"></p>
+<label for="textoCatalogo">Revisa y corrige: PRODUCTO | PRECIO</label>
+<textarea id="textoCatalogo" rows="8" style="width:100%;box-sizing:border-box;padding:10px" placeholder="Ejemplo: Arroz extra | 4.50"></textarea>
+<button type="button" id="btnGuardarCatalogo" onclick="guardarCatalogoLeido()">Confirmar y guardar productos</button>
+</div>
+
 <button type="button" class="secondary" onclick="verConsolidado()">Actualizar consolidado</button>
 </div>
 </div>
@@ -554,6 +566,155 @@ async function verConsolidado(){
  if(!productos.length){
   contenedor.textContent="No hay productos registrados.";
  }
+}
+
+async function cargarLectorOCR() {
+  if (window.Tesseract) return;
+
+  await new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.appendChild(script);
+  });
+}
+
+async function leerCatalogoFoto() {
+  const archivo = document.getElementById("fotoCatalogo").files[0];
+  const estado = document.getElementById("estadoOCR");
+  const texto = document.getElementById("textoCatalogo");
+
+  if (!archivo) {
+    alert("Primero toma o selecciona una foto.");
+    return;
+  }
+
+  try {
+    estado.textContent = "Leyendo la fotografía. Espera, por favor...";
+    await cargarLectorOCR();
+
+    const resultado = await Tesseract.recognize(archivo, "spa");
+    const lineas = resultado.data.text.split("\n");
+    const procesadas = lineas.map(linea => {
+      const limpia = linea.trim();
+      if (!limpia) return "";
+
+      const coincidencia = limpia.match(
+        /^(.*?)(?:\s+|\|)(?:S\/\.?\s*)?(\d+(?:[.,]\d{1,2})?)\s*$/i
+      );
+
+      if (coincidencia && coincidencia[1].trim()) {
+        return coincidencia[1].trim() + " | " +
+          coincidencia[2].replace(",", ".");
+      }
+
+      return limpia;
+    });
+
+    texto.value = procesadas.filter(Boolean).join("\n");
+    estado.textContent =
+      "Lectura terminada. Revisa y corrige cada producto y precio antes de guardar.";
+  } catch (error) {
+    console.error(error);
+    estado.textContent = "No se pudo leer la foto. Intenta con otra imagen.";
+  }
+}
+
+async function guardarCatalogoLeido() {
+  const texto = document.getElementById("textoCatalogo").value;
+  const estado = document.getElementById("estadoOCR");
+  const lineas = texto.split("\n").filter(l => l.trim());
+
+  if (!lineas.length) {
+    alert("Primero lee una foto o escribe los productos.");
+    return;
+  }
+
+  const productos = [];
+  const nombres = new Set();
+
+  for (const linea of lineas) {
+    const partes = linea.split("|");
+    if (partes.length < 2) {
+      alert("Corrige esta línea usando PRODUCTO | PRECIO:\n" + linea);
+      return;
+    }
+
+    const nombre = partes[0].trim();
+    const precio = Number(partes[1].trim().replace(",", "."));
+
+    if (!nombre || !Number.isFinite(precio) || precio < 0) {
+      alert("Revisa el nombre y precio de esta línea:\n" + linea);
+      return;
+    }
+
+    const clave = nombre.toLowerCase();
+    if (nombres.has(clave)) {
+      alert("Hay un producto repetido: " + nombre);
+      return;
+    }
+
+    nombres.add(clave);
+    productos.push({ nombre, precio });
+  }
+
+  if (!confirm(
+    "Se revisarán " + productos.length +
+    " productos. Los nuevos se agregarán a todos los puntos y los existentes actualizarán su precio, sin cambiar sus cantidades. ¿Continuar?"
+  )) return;
+
+  estado.textContent = "Guardando productos...";
+
+  try {
+    for (const producto of productos) {
+      const { data: existentes, error: errorBuscar } = await db
+        .from("inventario")
+        .select("id")
+        .ilike("producto", producto.nombre)
+        .limit(1);
+
+      if (errorBuscar) throw errorBuscar;
+
+      if (existentes && existentes.length > 0) {
+        const { error } = await db
+          .from("inventario")
+          .update({ precio: producto.precio })
+          .ilike("producto", producto.nombre);
+
+        if (error) throw error;
+      } else {
+        const { data: puntos, error: errorPuntos } = await db
+          .from("puntos")
+          .select("id")
+          .limit(1);
+
+        if (errorPuntos) throw errorPuntos;
+        if (!puntos || !puntos.length) {
+          throw new Error("No se encontraron puntos de venta.");
+        }
+
+        const { error } = await db
+          .from("inventario")
+          .insert({
+            punto_id: puntos[0].id,
+            producto: producto.nombre,
+            precio: producto.precio,
+            cantidad: 0
+          });
+
+        if (error) throw error;
+      }
+    }
+
+    estado.textContent = "¡Productos guardados correctamente!";
+    alert("Productos guardados. Revisa el consolidado.");
+    await verConsolidado();
+  } catch (error) {
+    console.error(error);
+    estado.textContent = "Error al guardar: " + error.message;
+    alert("No se pudo completar el guardado: " + error.message);
+  }
 }
  
 iniciarPagina();
